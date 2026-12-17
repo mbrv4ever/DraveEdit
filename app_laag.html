@@ -1,0 +1,270 @@
+<!--KOP-->
+<script>
+/* DraveEdit (Rust): brug naar de app. Vervangt QWebChannel. */
+(function(){
+  window.__deDirty = false;
+  window.__deSend = function(cmd, data){
+    try{ window.ipc.postMessage(JSON.stringify(Object.assign({cmd:cmd}, data||{}))); }catch(_){}
+  };
+  window.__deBridge = {
+    setDirty: function(d){ window.__deDirty = !!d; window.__deSend('dirty', {d: !!d}); },
+    welcomeSeen: function(){ window.__deSend('cfg', {key:'welcome_seen', value:true}); }
+  };
+})();
+</script>
+<style>
+  .appbar{flex:0 0 auto;background:var(--panel);color:var(--silver);border-bottom:1px solid var(--line);
+    font-size:14px;user-select:none;position:relative;z-index:70}
+  .appbar .mrow{display:flex;gap:2px;padding:3px 8px;border-bottom:1px solid var(--line)}
+  .appbar .mtop{background:transparent;border:none;color:var(--silver);padding:6px 11px;border-radius:6px;
+    font-size:14px;cursor:pointer}
+  .appbar .mtop:hover,.appbar .mtop.open{background:var(--line2)}
+  .appbar .trow{display:flex;gap:4px;padding:5px 8px;align-items:center;flex-wrap:wrap}
+  .appbar .tb{color:var(--silver);padding:6px 11px;border:1px solid var(--line2);border-radius:8px;
+    background:var(--panel2);font-size:14px;cursor:pointer}
+  .appbar .tb:hover{border-color:var(--accent)}
+  .appbar .tb.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+  .appbar .tsep{width:1px;height:24px;background:var(--line2);margin:0 6px}
+  .appmenu{position:fixed;background:var(--panel);color:var(--silver);border:1px solid var(--line2);
+    border-radius:8px;padding:4px;min-width:250px;box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:80}
+  .appmenu .mi{display:flex;align-items:center;gap:10px;padding:7px 14px 7px 10px;border-radius:6px;
+    cursor:pointer;white-space:nowrap}
+  .appmenu .mi:hover,.appmenu .mi.hot{background:var(--accent);color:var(--on-accent)}
+  .appmenu .mi .ck{width:16px;text-align:center}
+  .appmenu .mi .lb{flex:1}
+  .appmenu .mi .sc{opacity:.75;font-size:12.5px;padding-left:18px}
+  .appmenu .ms{height:1px;background:var(--line);margin:5px 10px}
+</style>
+<!--/KOP-->
+<!--BALK-->
+<div class="appbar" id="appbar">
+  <div class="mrow" id="appMenus"></div>
+  <div class="trow" id="appTools"></div>
+</div>
+<!--/BALK-->
+<!--SCRIPT-->
+<script>
+(function(){
+  const cfg = window.__deCfg || {};
+  const send = window.__deSend;
+  const EN = {
+    "Bestand":"File","Beeld":"View","Help":"Help",
+    "Nieuw (leeg)":"New (empty)","Nieuw van sjabloon":"New from template",
+    "Landingspagina":"Landing page","Over mij":"About me","Contactpagina":"Contact page","Leeg":"Empty",
+    "Openen\u2026":"Open\u2026","Opslaan":"Save","Opslaan als\u2026":"Save as\u2026",
+    "Voorbeeld in browser\u2026":"Preview in browser\u2026",
+    "Exporteer als 1 HTML-bestand\u2026":"Export as a single HTML file\u2026",
+    "Exporteer website-zip (HTML + CSS + PWA)\u2026":"Export website zip (HTML + CSS + PWA)\u2026",
+    "Exporteer naar map (HTML + CSS + PWA)\u2026":"Export to folder (HTML + CSS + PWA)\u2026",
+    "Afsluiten":"Quit","Grotere tekst":"Larger text","Kleinere tekst":"Smaller text",
+    "Normale grootte":"Normal size","Hoog contrast":"High contrast","Thema":"Theme",
+    "Automatisch (Windows)":"Automatic (Windows)","Licht":"Light","Donker":"Dark",
+    "Toegankelijkheid controleren":"Check accessibility","Taal":"Language",
+    "Automatisch (computer)":"Automatic (computer)","Snelgids":"Quick guide","Over":"About",
+    "Donatie":"Donate","Op updates controleren":"Check for updates",
+    "Nieuw":"New","Openen":"Open","In browser":"In browser","Website-zip":"Website zip",
+    "Tekst kleiner":"Smaller text","Tekst groter (toegankelijkheid)":"Larger text (accessibility)",
+    "Tekstgrootte: %s%":"Text size: %s%","Hoog contrast: %s":"High contrast: %s","aan":"on","uit":"off",
+    "Thema: %s":"Theme: %s","Taal: %s":"Language: %s","Nederlands":"Dutch","Engels":"English"
+  };
+  function lang(){
+    const l = (cfg.lang||'').toLowerCase();
+    if(l==='nl' || l==='en') return l;
+    return ((navigator.language||'nl').toLowerCase().indexOf('nl')===0) ? 'nl' : 'en';
+  }
+  function T(s){ return lang()==='en' ? (EN[s]||s) : s; }
+  const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+  function scheme(){
+    const m = cfg.thememode||'auto';
+    if(m==='light' || m==='dark') return m;
+    return (mq && mq.matches) ? 'light' : 'dark';
+  }
+  function setCfg(k, v){ cfg[k]=v; send('cfg', {key:k, value:v}); }
+  function toast(m){ try{ DE.toast(m); }catch(_){} }
+  function html(){ try{ return DE.getProjectHTML(); }catch(_){ return ''; } }
+  function parts(){ try{ return DE.getExportParts(); }catch(_){ return '{}'; } }
+
+  /* ---- acties ---- */
+  const A = {
+    nieuw: ()=>send('new', {html: html()}),
+    sjabloon: k=>send('template', {key:k, html: html()}),
+    openen: ()=>send('open', {html: html()}),
+    opslaan: ()=>send('save', {html: html()}),
+    opslaanals: ()=>send('saveas', {html: html()}),
+    voorbeeld: ()=>send('preview', {parts: parts()}),
+    exphtml: ()=>{ let d=''; try{ d=DE.getExportDoc(); }catch(_){} send('export_html', {doc:d}); },
+    expzip: ()=>send('export_zip', {parts: parts()}),
+    expmap: ()=>send('export_folder', {parts: parts()}),
+    afsluiten: ()=>send('quit', {html: html()}),
+    zoom: f=>{
+      let z = Math.max(0.8, Math.min(2.2, Math.round(f*100)/100));
+      cfg.zoom = z; send('zoom', {f:z}); toast(T('Tekstgrootte: %s%').replace('%s', Math.round(z*100)));
+    },
+    contrast: ()=>{
+      const on = !cfg.contrast; setCfg('contrast', on); try{ DE.setContrast(on); }catch(_){}
+      render(); toast(T('Hoog contrast: %s').replace('%s', on?T('aan'):T('uit')));
+    },
+    thema: m=>{
+      setCfg('thememode', m); try{ DE.setScheme(scheme()); }catch(_){}
+      render(); toast(T('Thema: %s').replace('%s', {auto:T('Automatisch (Windows)'),light:T('Licht'),dark:T('Donker')}[m]));
+    },
+    taal: c=>{
+      setCfg('lang', c==='auto' ? '' : c); try{ DE.setLang(lang()); }catch(_){}
+      render(); toast(T('Taal: %s').replace('%s', lang()==='en' ? T('Engels') : T('Nederlands')));
+    },
+    a11y: ()=>{ try{ DE.checkA11y(); }catch(_){} },
+    gids: ()=>{ const b=document.getElementById('helpBtn'); if(b) b.click(); },
+    update: ()=>updateCheck(true),
+    over: ()=>send('about', {lang: lang()}),
+    donatie: ()=>send('open_url', {url:'https://paypal.me/roger076'})
+  };
+
+  /* ---- menu's ---- */
+  function menus(){
+    const z = cfg.zoom || 1, tm = cfg.thememode||'auto', lg = (cfg.lang||'auto')||'auto';
+    return [
+      [T('Bestand'), [
+        [T('Nieuw (leeg)'), A.nieuw, 'Ctrl+N'],
+        [T('Nieuw van sjabloon'), null, null, [
+          [T('Landingspagina'), ()=>A.sjabloon('landing')], [T('Over mij'), ()=>A.sjabloon('overmij')],
+          [T('Contactpagina'), ()=>A.sjabloon('contact')], [T('Leeg'), ()=>A.sjabloon('leeg')] ]],
+        [T('Openen\u2026'), A.openen, 'Ctrl+O'], '-',
+        [T('Opslaan'), A.opslaan, 'Ctrl+S'], [T('Opslaan als\u2026'), A.opslaanals, 'Ctrl+Shift+S'], '-',
+        [T('Voorbeeld in browser\u2026'), A.voorbeeld, 'Ctrl+P'],
+        [T('Exporteer als 1 HTML-bestand\u2026'), A.exphtml],
+        [T('Exporteer website-zip (HTML + CSS + PWA)\u2026'), A.expzip],
+        [T('Exporteer naar map (HTML + CSS + PWA)\u2026'), A.expmap], '-',
+        [T('Afsluiten'), A.afsluiten, 'Ctrl+Q'] ]],
+      [T('Beeld'), [
+        [T('Grotere tekst'), ()=>A.zoom(z+0.1), 'Ctrl+='], [T('Kleinere tekst'), ()=>A.zoom(z-0.1), 'Ctrl+-'],
+        [T('Normale grootte'), ()=>A.zoom(1), 'Ctrl+0'], '-',
+        [T('Hoog contrast'), A.contrast, null, null, !!cfg.contrast], '-',
+        [T('Thema'), null, null, [
+          [T('Automatisch (Windows)'), ()=>A.thema('auto'), null, null, tm==='auto'],
+          [T('Licht'), ()=>A.thema('light'), null, null, tm==='light'],
+          [T('Donker'), ()=>A.thema('dark'), null, null, tm==='dark'] ]],
+        [T('Taal'), null, null, [
+          [T('Automatisch (computer)'), ()=>A.taal('auto'), null, null, !(lg==='nl'||lg==='en')],
+          ['Nederlands', ()=>A.taal('nl'), null, null, lg==='nl'],
+          ['English', ()=>A.taal('en'), null, null, lg==='en'] ]], '-',
+        [T('Toegankelijkheid controleren'), A.a11y] ]],
+      [T('Help'), [
+        [T('Snelgids'), A.gids, 'F1'], [T('Op updates controleren'), A.update, 'Ctrl+Shift+U'],
+        [T('Over'), A.over], [T('Donatie'), A.donatie] ]]
+    ];
+  }
+  let openMenus = [];
+  function closeMenus(){ openMenus.forEach(m=>m.remove()); openMenus=[];
+    document.querySelectorAll('.appbar .mtop.open').forEach(b=>b.classList.remove('open')); }
+  function showMenu(items, x, y, level){
+    while(openMenus.length > level){ openMenus.pop().remove(); }
+    const box = document.createElement('div'); box.className='appmenu';
+    items.forEach(it=>{
+      if(it==='-'){ const s=document.createElement('div'); s.className='ms'; box.appendChild(s); return; }
+      const [label, fn, sc, sub, checked] = it;
+      const r = document.createElement('div'); r.className='mi'; r.setAttribute('role','menuitem');
+      r.innerHTML = '<span class="ck"></span><span class="lb"></span><span class="sc"></span>';
+      r.querySelector('.ck').textContent = checked ? '\u2713' : '';
+      r.querySelector('.lb').textContent = label;
+      r.querySelector('.sc').textContent = sub ? '\u25B8' : (sc||'');
+      if(sub){
+        const open = ()=>{ const b=r.getBoundingClientRect(); showMenu(sub, b.right-4, b.top-4, level+1);
+          box.querySelectorAll('.mi.hot').forEach(x=>x.classList.remove('hot')); r.classList.add('hot'); };
+        r.addEventListener('mouseenter', open); r.addEventListener('click', e=>{ e.stopPropagation(); open(); });
+      } else {
+        r.addEventListener('mouseenter', ()=>{ while(openMenus.length > level+1){ openMenus.pop().remove(); }
+          box.querySelectorAll('.mi.hot').forEach(x=>x.classList.remove('hot')); });
+        r.addEventListener('click', e=>{ e.stopPropagation(); closeMenus(); if(fn) fn(); });
+      }
+      box.appendChild(r);
+    });
+    document.body.appendChild(box);
+    const w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(0, Math.min(x, innerWidth - w - 4)) + 'px';
+    box.style.top = Math.max(0, Math.min(y, innerHeight - h - 4)) + 'px';
+    openMenus.push(box);
+  }
+  document.addEventListener('click', ()=>closeMenus());
+  document.addEventListener('keydown', e=>{ if(e.key==='Escape' && openMenus.length){ closeMenus(); } });
+
+  function render(){
+    const mr = document.getElementById('appMenus'); mr.innerHTML='';
+    menus().forEach(([label, items])=>{
+      const b = document.createElement('button'); b.className='mtop'; b.textContent=label;
+      const open = ()=>{ closeMenus(); b.classList.add('open'); const r=b.getBoundingClientRect(); showMenu(items, r.left, r.bottom+2, 0); };
+      b.addEventListener('click', e=>{ e.stopPropagation(); if(b.classList.contains('open')) closeMenus(); else open(); });
+      b.addEventListener('mouseenter', ()=>{ if(openMenus.length && !b.classList.contains('open')) open(); });
+      mr.appendChild(b);
+    });
+    const tr = document.getElementById('appTools'); tr.innerHTML='';
+    const tools = [[T('Nieuw'),A.nieuw],[T('Openen'),A.openen],[T('Opslaan'),A.opslaan],
+      [T('In browser'),A.voorbeeld],[T('Website-zip'),A.expzip],'|',
+      ['A\u2212',()=>A.zoom((cfg.zoom||1)-0.1),T('Tekst kleiner')],
+      ['A+',()=>A.zoom((cfg.zoom||1)+0.1),T('Tekst groter (toegankelijkheid)')],
+      [T('Hoog contrast'),A.contrast,null,!!cfg.contrast]];
+    tools.forEach(t=>{
+      if(t==='|'){ const s=document.createElement('span'); s.className='tsep'; tr.appendChild(s); return; }
+      const b=document.createElement('button'); b.className='tb'+(t[3]?' on':''); b.textContent=t[0];
+      if(t[2]) b.title=t[2]; b.addEventListener('click', e=>{ e.stopPropagation(); closeMenus(); t[1](); });
+      tr.appendChild(b);
+    });
+  }
+
+  /* ---- sneltoetsen ---- */
+  document.addEventListener('keydown', e=>{
+    const c = e.ctrlKey||e.metaKey, k = (e.key||'').toLowerCase();
+    let fn = null;
+    if(c && e.shiftKey && k==='s') fn=A.opslaanals;
+    else if(c && e.shiftKey && k==='u') fn=A.update;
+    else if(c && !e.shiftKey && k==='n') fn=A.nieuw;
+    else if(c && !e.shiftKey && k==='o') fn=A.openen;
+    else if(c && !e.shiftKey && k==='s') fn=A.opslaan;
+    else if(c && !e.shiftKey && k==='p') fn=A.voorbeeld;
+    else if(c && !e.shiftKey && k==='q') fn=A.afsluiten;
+    else if(c && (k==='=' || k==='+')) fn=()=>A.zoom((cfg.zoom||1)+0.1);
+    else if(c && k==='-') fn=()=>A.zoom((cfg.zoom||1)-0.1);
+    else if(c && k==='0') fn=()=>A.zoom(1);
+    else if(!c && e.key==='F1') fn=A.gids;
+    if(fn){ e.preventDefault(); e.stopPropagation(); closeMenus(); fn(); }
+  }, true);
+  /* geen browser-zoom met Ctrl+wiel buiten onze eigen tekstgrootte om */
+  window.addEventListener('wheel', e=>{ if(e.ctrlKey){ e.preventDefault(); A.zoom((cfg.zoom||1) + (e.deltaY<0?0.1:-0.1)); } }, {passive:false});
+  /* rechtsklik-menu van de browser uit (behalve in tekstvelden) */
+  document.addEventListener('contextmenu', e=>{
+    const t=e.target; if(!(t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName)))) e.preventDefault(); });
+
+  /* ---- updates (stil, via GitHub) ---- */
+  function num(v){ return (String(v).match(/\d+/g)||['0']).slice(0,4).map(Number); }
+  function newer(a, b){ a=num(a); b=num(b); const n=Math.max(a.length,b.length);
+    for(let i=0;i<n;i++){ const x=a[i]||0, y=b[i]||0; if(x!==y) return x>y; } return false; }
+  function updateCheck(byHand){
+    if(!byHand && cfg.update_auto===false) return;
+    fetch('https://api.github.com/repos/mbrv4ever/DraveEdit/releases/latest', {headers:{'Accept':'application/vnd.github+json'}})
+      .then(r=>r.ok ? r.json() : null)
+      .then(d=>{
+        const tag = d && (d.tag_name||'').replace(/^[vV]/,'');
+        if(!tag){ if(byHand) send('update', {state:'error', lang:lang()}); return; }
+        const link = d.html_url || 'https://github.com/mbrv4ever/DraveEdit/releases/latest';
+        if(newer(tag, cfg.version)) send('update', {state:'new', version:tag, link:link, lang:lang()});
+        else if(byHand) send('update', {state:'current', lang:lang()});
+      })
+      .catch(()=>{ if(byHand) send('update', {state:'error', lang:lang()}); });
+  }
+
+  /* ---- start ---- */
+  window.__deApp = {
+    quit: A.afsluiten,
+    setCfg: function(k, v){ cfg[k]=v; render(); }
+  };
+  render();
+  try{ DE.setContrast(!!cfg.contrast); }catch(_){}
+  try{ DE.setScheme(scheme()); }catch(_){}
+  try{ DE.setLang(lang()); }catch(_){}
+  if(mq){ const f=()=>{ if((cfg.thememode||'auto')==='auto'){ try{ DE.setScheme(scheme()); }catch(_){} } };
+    if(mq.addEventListener) mq.addEventListener('change', f); else if(mq.addListener) mq.addListener(f); }
+  if(!cfg.welcome_seen){ try{ DE.showWelcome(); }catch(_){} }
+  setTimeout(()=>updateCheck(false), 2500);
+  send('ready');
+})();
+</script>
+<!--/SCRIPT-->
